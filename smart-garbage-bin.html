@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart Garbage Bin — Logic Simulation &amp; Level Detector</title>
+<style>
+  :root {
+    --bg: #0f1719;
+    --panel: #172226;
+    --line: #2a3a40;
+    --text: #e8f0ee;
+    --muted: #8fa4a8;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --off: #3a4a50;
+    box-sizing: border-box;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; line-height: 1.5; }
+  body { padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: clamp(1.6rem, 4.5vw, 2.3rem); margin: 8px 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  p.sub { color: var(--muted); margin: 0 0 20px; max-width: 60ch; }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .tab { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 10px 14px;
+    cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ok); }
+  .tab:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  [hidden] { display: none !important; }
+
+  /* toggles / buttons */
+  .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .sensor { flex: 1 1 220px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .sensor b { display: block; }
+  .sensor small { color: var(--muted); }
+  .switch { position: relative; width: 52px; height: 30px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; background: var(--off); border-radius: 30px; transition: background .2s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: transform .2s; }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::after { transform: translateX(22px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--ok); outline-offset: 2px; }
+  .btn { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+    font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn[aria-pressed="true"] { background: var(--ok); color: #06210f; border-color: var(--ok); }
+
+  /* LEDs */
+  .leds { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+  .led { flex: 1 1 200px; display: flex; align-items: center; gap: 12px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--off); flex: none; transition: all .2s; }
+  .led.on-warn .dot { background: var(--warn); box-shadow: 0 0 14px var(--warn); }
+  .led.on-bad .dot { background: var(--bad); box-shadow: 0 0 14px var(--bad); }
+  .led small { color: var(--muted); display: block; }
+  .led .state { font-weight: 700; }
+  .alert { border-radius: 8px; padding: 14px; text-align: center; font-weight: 700; background: var(--bg);
+    border: 1px solid var(--line); transition: all .2s; }
+  .alert.warn { background: rgba(251,191,36,.12); border-color: var(--warn); color: var(--warn); }
+  .alert.bad { background: rgba(248,113,113,.14); border-color: var(--bad); color: var(--bad); }
+  .alert.ok { color: var(--ok); }
+  .eq { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; margin: 10px 0 14px; text-align: center; }
+
+  /* circuit */
+  .scroll { overflow-x: auto; }
+  svg.circuit { width: 100%; min-width: 560px; height: auto; display: block; }
+  .wire { fill: none; stroke: var(--off); stroke-width: 4; stroke-linejoin: round; transition: stroke .2s; }
+  .wire.on { stroke: var(--ok); }
+  .gate { fill: var(--bg); stroke: var(--muted); stroke-width: 2.5; }
+  .lbl { fill: var(--text); font-size: 15px; font-weight: 700; }
+  .lbl.m { fill: var(--muted); font-weight: 500; font-size: 13px; }
+  .node { fill: var(--muted); }
+  .note { color: var(--muted); font-size: .9rem; margin: 12px 0 0; }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; text-align: center; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  tr.cur td { background: rgba(74,222,128,.15); color: var(--ok); font-weight: 700; }
+
+  /* 3D bin */
+  .stage { position: relative; background: radial-gradient(ellipse at 50% 30%, #1d2c31, var(--bg) 75%);
+    border: 1px solid var(--line); border-radius: 10px; height: min(62vh, 460px); min-height: 320px; overflow: hidden; }
+  #bin3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #bin3d:active { cursor: grabbing; }
+  .badge { position: absolute; top: 12px; left: 12px; background: rgba(15,23,25,.8); border: 1px solid var(--line);
+    border-radius: 20px; padding: 6px 12px; font-weight: 700; }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.bad { color: var(--bad); border-color: var(--bad); }
+  .badge.ok { color: var(--ok); }
+  .hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: .8rem; pointer-events: none; }
+  .nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+  .controls .btn small { display: block; font-weight: 400; color: var(--muted); }
+  .controls .btn[aria-pressed="true"] small { color: #0b3a1c; }
+  .slider { display: block; margin: 8px 0 16px; }
+  .slider span { display: flex; justify-content: space-between; color: var(--muted); margin-bottom: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--ok); }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .st { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; opacity: .55; transition: all .2s; }
+  .st b { display: block; }
+  .st small { color: var(--muted); }
+  .st.active { opacity: 1; }
+  .st.active.ok { border-color: var(--ok); }
+  .st.active.warn { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+  .st.active.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+  .foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 14px; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Smart Garbage Bin</h1>
+  <p class="sub">A digital logic project that warns when a bin is nearly full and raises an alert when it is full.</p>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-logic" aria-controls="view-logic" aria-selected="true">Logic simulation</button>
+    <button class="tab" role="tab" id="tab-bin" aria-controls="view-bin" aria-selected="false">3D bin detector</button>
+  </div>
+
+  <!-- ============ VIEW 1: LOGIC SIMULATION ============ -->
+  <section id="view-logic" role="tabpanel" aria-labelledby="tab-logic">
+
+    <div class="panel">
+      <h2>Sensor inputs</h2>
+      <p class="sub" style="margin-bottom:14px">Toggle the sensors. The circuit and outputs update instantly using the Boolean equations from the presentation.</p>
+      <div class="row">
+        <label class="sensor"><div><b>Sensor A</b><small>Nearly-full threshold</small></div>
+          <span class="switch"><input type="checkbox" id="sA"><span></span></span></label>
+        <label class="sensor"><div><b>Sensor B</b><small>Full threshold</small></div>
+          <span class="switch"><input type="checkbox" id="sB"><span></span></span></label>
+      </div>
+
+      <div class="leds">
+        <div class="led" id="ledN"><span class="dot"></span><div><small>Nearly-full LED</small><span class="state">OFF</span></div></div>
+        <div class="led" id="ledF"><span class="dot"></span><div><small>Full-bin LED</small><span class="state">OFF</span></div></div>
+      </div>
+
+      <div class="alert ok" id="central">Central collection alert<br><span id="centralTxt">Bin status: normal</span></div>
+      <div class="eq" id="eqLine">A=0 · B=0 · N=0 · F=0 · C=0</div>
+      <button class="btn" id="resetLogic">Reset inputs</button>
+    </div>
+
+    <div class="panel">
+      <h2>Live logic circuit</h2>
+      <div class="scroll">
+        <svg class="circuit" viewBox="0 0 720 290" role="img" aria-label="Logic circuit: N = A AND NOT B, F = B, C = N OR F">
+          <!-- wires -->
+          <path class="wire" id="wA"  d="M40 95 H262"/>
+          <path class="wire" id="wB1" d="M40 250 H640"/>
+          <path class="wire" id="wB2" d="M100 250 V190 H140"/>
+          <path class="wire" id="wBn" d="M186 190 H230 V125 H262"/>
+          <path class="wire" id="wB3" d="M450 250 V175 H488"/>
+          <path class="wire" id="wN"  d="M330 110 H440 V145 H488"/>
+          <path class="wire" id="wC"  d="M570 160 H640"/>
+          <!-- gates -->
+          <polygon class="gate" points="140,172 140,208 176,190"/>
+          <circle class="gate" cx="181" cy="190" r="5"/>
+          <path class="gate" d="M260 75 H295 A35 35 0 0 1 295 145 H260 Z"/>
+          <path class="gate" d="M486 130 Q511 160 486 190 Q545 190 572 160 Q545 130 486 130 Z"/>
+          <!-- nodes -->
+          <circle class="node" cx="100" cy="250" r="5"/>
+          <circle class="node" cx="450" cy="250" r="5"/>
+          <!-- labels -->
+          <text class="lbl" x="8" y="89">A</text>
+          <text class="lbl" x="8" y="244">B</text>
+          <text class="lbl m" x="148" y="232">NOT</text>
+          <text class="lbl m" x="272" y="165" >AND</text>
+          <text class="lbl m" x="500" y="213">OR</text>
+          <text class="lbl" x="372" y="102">N = A·B̅</text>
+          <text class="lbl" x="648" y="239">F = B</text>
+          <text class="lbl" x="648" y="153">C = N+F</text>
+        </svg>
+      </div>
+      <p class="note">Logic assumption: when B=1, the full-bin alert has priority, so the nearly-full warning is suppressed.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Truth table (current input row highlighted)</h2>
+      <table>
+        <thead><tr><th>A</th><th>B</th><th>N = A·B̅</th><th>F = B</th><th>C = N+F</th></tr></thead>
+        <tbody id="tt"></tbody>
+      </table>
+      <p class="note">This is a browser-based logic simulation for demonstration. Real remote monitoring needs physical sensors and a communication module/network.</p>
+    </div>
+  </section>
+
+  <!-- ============ VIEW 2: 3D BIN ============ -->
+  <section id="view-bin" role="tabpanel" aria-labelledby="tab-bin" hidden>
+    <div class="panel">
+      <h2>Garbage bin detector: nearly-full &amp; full alarm</h2>
+
+      <div class="stage" id="stage">
+        <canvas id="bin3d" aria-label="3D garbage bin. Drag to rotate, pinch or scroll to zoom."></canvas>
+        <div class="badge ok" id="badge">Fill 0% · Normal</div>
+        <div class="hint">Drag to rotate · pinch to zoom</div>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="autoBtn" aria-pressed="false">Auto-drop garbage<small id="autoState">OFF</small></button>
+        <button class="btn" id="addBtn">Add garbage<small>+10%</small></button>
+        <button class="btn" id="emptyBtn">Empty bin<small>collection truck</small></button>
+      </div>
+
+      <label class="slider"><span><b>Set fill level manually</b><output id="sliderOut">0%</output></span>
+        <input type="range" id="slider" min="0" max="100" value="0"></label>
+
+      <div class="states">
+        <div class="st ok" id="stN0"><b>Normal</b><small>alarm off</small></div>
+        <div class="st warn" id="stN1"><b>Nearly full</b><small>warning beep</small></div>
+        <div class="st bad" id="stF1"><b>Full</b><small>alarm on</small></div>
+      </div>
+
+      <div class="foot">
+        <div class="eq" style="margin:0;text-align:left" id="binEq">W = N·F′, A = F &nbsp; N=0 F=0 W=0 A=0</div>
+        <div class="row">
+          <button class="btn" id="soundBtn" aria-pressed="false">Sound: Off</button>
+          <button class="btn" id="resetView">Reset view</button>
+        </div>
+      </div>
+      <p class="note">Thresholds used here: nearly full (N) at 70% and full (F) at 90%. Change NEAR_FULL and FULL in the script to adjust.</p>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ---------- Tabs ---------- */
+const tabs = { logic: document.getElementById('tab-logic'), bin: document.getElementById('tab-bin') };
+const views = { logic: document.getElementById('view-logic'), bin: document.getElementById('view-bin') };
+function showTab(name) {
+  for (const k in tabs) {
+    tabs[k].setAttribute('aria-selected', k === name);
+    views[k].hidden = k !== name;
+  }
+  if (name === 'bin') { resize3d(); }
+}
+tabs.logic.onclick = () => showTab('logic');
+tabs.bin.onclick = () => showTab('bin');
+
+/* ---------- Logic simulation ---------- */
+const sA = document.getElementById('sA'), sB = document.getElementById('sB');
+const ttBody = document.getElementById('tt');
+const ROWS = [[0,0],[0,1],[1,0],[1,1]];
+ROWS.forEach(([a,b]) => {
+  const n = a & (b ^ 1), f = b, c = n | f;
+  const tr = document.createElement('tr');
+  tr.dataset.row = a + '' + b;
+  tr.innerHTML = `<td>${a}</td><td>${b}</td><td>${n}</td><td>${f}</td><td>${c}</td>`;
+  ttBody.appendChild(tr);
+});
+function setWire(id, on) { document.getElementById(id).classList.toggle('on', !!on); }
+function updateLogic() {
+  const A = sA.checked ? 1 : 0, B = sB.checked ? 1 : 0;
+  const N = A & (B ^ 1), F = B, C = N | F;
+  setWire('wA', A); setWire('wB1', B); setWire('wB2', B); setWire('wB3', B);
+  setWire('wBn', B ^ 1); setWire('wN', N); setWire('wC', C);
+  const ledN = document.getElementById('ledN'), ledF = document.getElementById('ledF');
+  ledN.classList.toggle('on-warn', !!N); ledN.querySelector('.state').textContent = N ? 'ON' : 'OFF';
+  ledF.classList.toggle('on-bad', !!F);  ledF.querySelector('.state').textContent = F ? 'ON' : 'OFF';
+  const box = document.getElementById('central'), txt = document.getElementById('centralTxt');
+  box.className = 'alert ' + (F ? 'bad' : N ? 'warn' : 'ok');
+  txt.textContent = F ? 'Bin status: full — collect now' : N ? 'Bin status: nearly full — schedule collection' : 'Bin status: normal';
+  document.getElementById('eqLine').textContent = `A=${A} · B=${B} · N=${N} · F=${F} · C=${C}`;
+  ttBody.querySelectorAll('tr').forEach(tr => tr.classList.toggle('cur', tr.dataset.row === A + '' + B));
+}
+sA.onchange = sB.onchange = updateLogic;
+document.getElementById('resetLogic').onclick = () => { sA.checked = sB.checked = false; updateLogic(); };
+updateLogic();
+
+/* ---------- Bin detector state ---------- */
+const NEAR_FULL = 70, FULL = 90;
+let fill = 0;            // target fill, 0-100
+let shown = 0;           // animated fill
+let autoTimer = null;
+let soundOn = false;
+let emptying = false;
+
+const slider = document.getElementById('slider');
+const sliderOut = document.getElementById('sliderOut');
+const badge = document.getElementById('badge');
+
+function levels() {
+  const N = fill >= NEAR_FULL ? 1 : 0, F = fill >= FULL ? 1 : 0;
+  return { N, F, W: N & (F ^ 1), A: F };
+}
+function updateBinUI() {
+  const { N, F, W, A } = levels();
+  const label = F ? 'Full' : N ? 'Nearly full' : 'Normal';
+  badge.textContent = `Fill ${Math.round(fill)}% · ${label}`;
+  badge.className = 'badge ' + (F ? 'bad' : N ? 'warn' : 'ok');
+  document.getElementById('stN0').classList.toggle('active', !N && !F);
+  document.getElementById('stN1').classList.toggle('active', !!W);
+  document.getElementById('stF1').classList.toggle('active', !!F);
+  document.getElementById('binEq').innerHTML = `W = N·F′, A = F &nbsp; N=${N} F=${F} W=${W} A=${A}`;
+  slider.value = Math.round(fill);
+  sliderOut.textContent = Math.round(fill) + '%';
+  if (typeof setSensorColors === 'function') setSensorColors(N, F);
+}
+function setFill(v) { fill = Math.max(0, Math.min(100, v)); updateBinUI(); }
+
+slider.oninput = () => { emptying = false; setFill(+slider.value); };
+document.getElementById('addBtn').onclick = () => { emptying = false; setFill(fill + 10); };
+document.getElementById('emptyBtn').onclick = () => { emptying = true; setFill(0); };
+
+const autoBtn = document.getElementById('autoBtn');
+autoBtn.onclick = () => {
+  const on = autoBtn.getAttribute('aria-pressed') !== 'true';
+  autoBtn.setAttribute('aria-pressed', on);
+  document.getElementById('autoState').textContent = on ? 'ON' : 'OFF';
+  clearInterval(autoTimer);
+  if (on) autoTimer = setInterval(() => { if (fill < 100) { emptying = false; setFill(fill + 2 + Math.random() * 3); } }, 900);
+};
+
+/* ---------- Sound ---------- */
+let actx = null, tick = 0;
+const soundBtn = document.getElementById('soundBtn');
+soundBtn.onclick = () => {
+  soundOn = !soundOn;
+  soundBtn.setAttribute('aria-pressed', soundOn);
+  soundBtn.textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+  if (soundOn && !actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (soundOn && actx.state === 'suspended') actx.resume();
+};
+function beep(freq, dur) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.04, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + dur);
+}
+setInterval(() => {
+  if (!soundOn || views.bin.hidden) return;
+  const { W, A } = levels();
+  tick++;
+  if (A) beep(tick % 2 ? 960 : 720, 0.18);          // alarm: alternating tone every 300ms
+  else if (W && tick % 4 === 0) beep(660, 0.12);    // warning: short beep every 1.2s
+}, 300);
+
+/* ---------- Three.js bin ---------- */
+const canvas = document.getElementById('bin3d');
+const stage = document.getElementById('stage');
+let renderer, scene, camera, garbage, ringN, ringF;
+let setSensorColors;
+const BIN_H = 2.4, R_TOP = 1.0, R_BOT = 0.82;
+const DEFAULT_VIEW = { theta: 0.6, phi: 1.2, dist: 6.2 };
+let view = { ...DEFAULT_VIEW };
+
+function radiusAt(y) { return R_BOT + (R_TOP - R_BOT) * (y / BIN_H); }
+
+function buildGarbage(h) {
+  const top = Math.max(h, 0.001);
+  const geo = new THREE.CylinderGeometry(radiusAt(top) - 0.04, R_BOT - 0.04, top, 32, 1);
+  geo.translate(0, 0.06 + top / 2, 0);
+  return geo;
+}
+
+function initThree() {
+  if (!window.THREE) {
+    const m = document.createElement('div');
+    m.className = 'nogl';
+    m.textContent = 'The 3D view needs an internet connection to load three.js. The controls and logic above still work.';
+    stage.appendChild(m);
+    return false;
+  }
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8);
+  dl.position.set(4, 8, 5);
+  scene.add(dl);
+
+  // ground
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(3.2, 48),
+    new THREE.MeshLambertMaterial({ color: 0x1b2a2f }));
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  // bin shell
+  const shell = new THREE.Mesh(
+    new THREE.CylinderGeometry(R_TOP, R_BOT, BIN_H, 40, 1, true),
+    new THREE.MeshPhongMaterial({ color: 0x8aa4ad, transparent: true, opacity: 0.32, side: THREE.DoubleSide, shininess: 60 }));
+  shell.position.y = BIN_H / 2;
+  scene.add(shell);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(R_BOT, R_BOT, 0.06, 40),
+    new THREE.MeshPhongMaterial({ color: 0x5f747c }));
+  base.position.y = 0.03;
+  scene.add(base);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R_TOP, 0.04, 12, 48),
+    new THREE.MeshPhongMaterial({ color: 0xb7c9cf }));
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = BIN_H;
+  scene.add(rim);
+
+  // garbage
+  garbage = new THREE.Mesh(buildGarbage(0.01), new THREE.MeshLambertMaterial({ color: 0x4ade80 }));
+  scene.add(garbage);
+
+  // sensor rings
+  const mk = (pct, col) => {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(radiusAt(BIN_H * pct / 100) + 0.02, 0.025, 8, 48),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35 }));
+    r.rotation.x = Math.PI / 2;
+    r.position.y = BIN_H * pct / 100;
+    scene.add(r);
+    return r;
+  };
+  ringN = mk(NEAR_FULL, 0xfbbf24);
+  ringF = mk(FULL, 0xf87171);
+
+  setSensorColors = (N, F) => {
+    ringN.material.opacity = N ? 1 : 0.35;
+    ringF.material.opacity = F ? 1 : 0.35;
+  };
+  setSensorColors(levels().N, levels().F);
+
+  bindOrbit();
+  resize3d();
+  requestAnimationFrame(loop);
+  return true;
+}
+
+let lastH = -1;
+function loop() {
+  requestAnimationFrame(loop);
+  if (views.bin.hidden) return;
+
+  const speed = emptying ? 0.08 : 0.15;
+  shown += (fill - shown) * speed;
+  if (Math.abs(fill - shown) < 0.05) { shown = fill; if (fill === 0) emptying = false; }
+
+  const h = BIN_H * 0.96 * shown / 100;
+  if (Math.abs(h - lastH) > 0.002) {
+    garbage.geometry.dispose();
+    garbage.geometry = buildGarbage(h);
+    garbage.visible = shown > 0.3;
+    lastH = h;
+  }
+  garbage.material.color.set(shown >= FULL ? 0xf87171 : shown >= NEAR_FULL ? 0xfbbf24 : 0x4ade80);
+
+  const y = 0.2 + BIN_H * 0.4;
+  camera.position.set(
+    view.dist * Math.sin(view.phi) * Math.sin(view.theta),
+    y + view.dist * Math.cos(view.phi),
+    view.dist * Math.sin(view.phi) * Math.cos(view.theta));
+  camera.lookAt(0, y, 0);
+  renderer.render(scene, camera);
+}
+
+function resize3d() {
+  if (!renderer) return;
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize3d);
+
+function bindOrbit() {
+  const pts = new Map();
+  let pinch = 0;
+  const clampView = () => {
+    view.phi = Math.max(0.35, Math.min(1.55, view.phi));
+    view.dist = Math.max(3.5, Math.min(10, view.dist));
+  };
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); });
+  canvas.addEventListener('pointermove', e => {
+    const prev = pts.get(e.pointerId);
+    if (!prev) return;
+    pts.set(e.pointerId, e);
+    if (pts.size === 1) {
+      view.theta -= (e.clientX - prev.clientX) * 0.01;
+      view.phi -= (e.clientY - prev.clientY) * 0.01;
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (pinch) view.dist *= pinch / d;
+      pinch = d;
+    }
+    clampView();
+  });
+  const up = e => { pts.delete(e.pointerId); pinch = 0; };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist *= 1 + e.deltaY * 0.001; clampView(); }, { passive: false });
+}
+document.getElementById('resetView').onclick = () => { view = { ...DEFAULT_VIEW }; };
+
+initThree();
+updateBinUI();
+</script>
+</body>
+</html>
